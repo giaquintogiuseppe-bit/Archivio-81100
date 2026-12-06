@@ -456,21 +456,27 @@ function meseAnno(iso){ var m=['Gennaio','Febbraio','Marzo','Aprile','Maggio','G
 function refData(d){ return d.data_emissione || (d.caricato_il ? String(d.caricato_il).slice(0,10) : ''); }
 function renderArchivio(){
   var f=S.filtro;
+  var qlc=(f.q||'').trim().toLowerCase();
+  var ricerca=qlc.length>0;  // con un testo di ricerca la ricerca è GLOBALE: ignora Categoria/Stato/Periodo
   var lista=S.docs.filter(function(d){
+    if(ricerca){
+      var hay=[d.tipo,d.titolo,d.numero,d.ente,d.note,entName(d.categoria,d.riferimento)].join(' ').toLowerCase();
+      return hay.indexOf(qlc)>=0;
+    }
     if(f.cat && d.categoria!==f.cat) return false;
     if(f.sem){ if(d.stato==='sostituito' && f.sem!=='sostituito') return false; if(d.stato!=='sostituito' && semaforo(d.data_scadenza)!==f.sem) return false; if(f.sem==='sostituito' && d.stato!=='sostituito') return false; }
     if(f.per){ if(String(refData(d)).slice(0,4)!==f.per) return false; }
-    if(f.q){ var q=f.q.toLowerCase(); var hay=[d.tipo,d.titolo,d.numero,d.ente,d.note,entName(d.categoria,d.riferimento)].join(' ').toLowerCase(); if(hay.indexOf(q)<0) return false; }
     return true;
   });
   var catOpts='<option value="">Tutte le categorie</option>'+CAT.map(function(c){return '<option value="'+c.k+'"'+(f.cat===c.k?' selected':'')+'>'+c.ico+' '+c.nome+'</option>';}).join('');
   var semOpts='<option value="">Ogni stato</option>'+['scaduto','in_scadenza','valido','senza_scadenza'].map(function(k){return '<option value="'+k+'"'+(f.sem===k?' selected':'')+'>'+SEM_LBL[k]+'</option>';}).join('')+'<option value="sostituito"'+(f.sem==='sostituito'?' selected':'')+'>Sostituiti</option>';
   var anni={}; S.docs.forEach(function(d){ var y=String(refData(d)).slice(0,4); if(y) anni[y]=1; });
   var perOpts='<option value="">Tutti i periodi</option>'+Object.keys(anni).sort().reverse().map(function(y){return '<option value="'+y+'"'+(f.per===y?' selected':'')+'>'+y+'</option>';}).join('');
-  var grp=(f.group==='mese')?'mese':'area';
+  var grp=(f.group==='mese'||f.group==='caricamento')?f.group:'area';
   var grpToggle='<div class="filters" style="gap:6px">'+
     '<button class="bs'+(grp==='area'?' segon':'')+'" data-grp="area">🗂 per Area</button>'+
     '<button class="bs'+(grp==='mese'?' segon':'')+'" data-grp="mese">📅 per Mese</button>'+
+    '<button class="bs'+(grp==='caricamento'?' segon':'')+'" data-grp="caricamento">📥 per Caricamento</button>'+
     '</div>';
   var filt='<div class="filters">'+
     '<select id="fCat">'+catOpts+'</select>'+
@@ -480,7 +486,7 @@ function renderArchivio(){
     '<div class="filters"><input id="fQ" type="search" placeholder="🔍 cerca per titolo, descrizione, ente, numero…" value="'+esc(f.q)+'" style="flex:1;width:100%"></div>'+
     grpToggle;
   var body;
-  if(!lista.length){ body='<div class="empty">Nessun documento trovato con questi filtri.</div>'; }
+  if(!lista.length){ body='<div class="empty">'+(ricerca?'Nessun documento corrisponde alla ricerca.':'Nessun documento trovato con questi filtri.')+'</div>'; }
   else if(grp==='mese'){
     lista.sort(function(a,b){ return String(refData(b)).localeCompare(String(refData(a))); });
     var out=[], cur=null;
@@ -490,6 +496,17 @@ function renderArchivio(){
       out.push(docRow(d));
     });
     body=out.join('');
+  } else if(grp==='caricamento'){
+    // ordina per DATA DI CARICAMENTO (caricato_il) decrescente: i documenti appena caricati stanno in cima,
+    // anche se datati vecchi. Raggruppa per mese di caricamento.
+    lista.sort(function(a,b){ return String(b.caricato_il||'').localeCompare(String(a.caricato_il||'')); });
+    var outc=[], curc=null;
+    lista.forEach(function(d){
+      var key=String(d.caricato_il||'').slice(0,7)||'zzz';
+      if(key!==curc){ curc=key; outc.push('<div style="font-weight:700;margin:16px 0 6px;color:var(--teal);font-size:13px;border-bottom:1px solid var(--brd);padding-bottom:4px">📥 Caricati '+meseAnno(d.caricato_il)+'</div>'); }
+      outc.push(docRow(d));
+    });
+    body=outc.join('');
   } else {
     // raggruppa per AREA (categoria), poi per data emissione decrescente
     var cnts={}; lista.forEach(function(d){ cnts[d.categoria]=(cnts[d.categoria]||0)+1; });
@@ -507,7 +524,7 @@ function renderArchivio(){
     });
     body=out2.join('');
   }
-  $('view').innerHTML = filt + '<div class="muted" style="margin:8px 0">'+lista.length+' document'+(lista.length===1?'o':'i')+'</div>' + body;
+  $('view').innerHTML = filt + '<div class="muted" style="margin:8px 0">'+lista.length+' document'+(lista.length===1?'o':'i')+(ricerca?' · 🔎 ricerca su tutto l\'archivio (filtri ignorati)':'')+'</div>' + body;
 }
 
 function entitaSelect(cat, val){
